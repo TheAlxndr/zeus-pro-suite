@@ -122,14 +122,18 @@ static class Dongle {
   // muda, pra facilitar comparar antes/depois de mexer no fone.
   static void Poll(string path) {
     var h = CreateFile(path, unchecked((uint)0xC0000000), 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-    if (h.IsInvalid) return;
+    if (h.IsInvalid) { Note("poll", "não abriu (erro " + Marshal.GetLastWin32Error() + ")"); return; }
     try {
+      bool any = false;
       for (int id = 0; id <= 7; id++) {
         var bf = new byte[Math.Max(featSize, 2)]; bf[0] = (byte)id;
-        if (HidD_GetFeature(h, bf, bf.Length)) Note("feature[" + id + "]", BitConverter.ToString(bf));
+        if (HidD_GetFeature(h, bf, bf.Length)) { Note("feature[" + id + "]", BitConverter.ToString(bf)); any = true; }
+        else Note("feature[" + id + "]-erro", Marshal.GetLastWin32Error().ToString());
         var bi = new byte[Math.Max(inSize, 2)]; bi[0] = (byte)id;
-        if (HidD_GetInputReport(h, bi, bi.Length)) Note("input[" + id + "]", BitConverter.ToString(bi));
+        if (HidD_GetInputReport(h, bi, bi.Length)) { Note("input[" + id + "]", BitConverter.ToString(bi)); any = true; }
+        else Note("input[" + id + "]-erro", Marshal.GetLastWin32Error().ToString());
       }
+      if (any) Note("poll", "abriu, respondeu pelo menos 1 id");
     } finally { h.Close(); }
   }
   static void Note(string key, string hex) {
