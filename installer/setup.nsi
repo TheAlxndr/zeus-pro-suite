@@ -4,7 +4,7 @@
 !include "MUI2.nsh"
 
 Name "Zeus Pro Suite"
-OutFile "ZeusProSuite-Setup-1.2.0.exe"
+OutFile "ZeusProSuite-Setup-1.2.1.exe"
 InstallDir "$PROGRAMFILES64\ZeusPro"
 InstallDirRegKey HKLM "Software\ZeusProSuite" "Install_Dir"
 RequestExecutionLevel admin
@@ -51,7 +51,7 @@ Section "Zeus Pro (programa principal)" SecApp
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "Zeus Pro Suite (não oficial)"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\ZeusPro.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Claude e SlimShady-Fan"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "1.2.0"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "1.2.1"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1

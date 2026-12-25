@@ -55,13 +55,16 @@ interface IPolicyConfig {
   [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
 }
 
-// Somente leitura: nada é enviado ao dongle.
+// Só faz pedidos de leitura padrão do HID (ler pacote / "feature report").
+// Nunca manda comando pra mudar nada no dongle ou no fone.
 static class Dongle {
   [StructLayout(LayoutKind.Sequential)] struct IfData { public int cbSize; public Guid guid; public int flags; public IntPtr reserved; }
   [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
   [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr data);
   [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
   [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, IntPtr caps);
+  [DllImport("hid.dll", SetLastError=true)] static extern bool HidD_GetFeature(SafeFileHandle h, byte[] buf, int len);
+  [DllImport("hid.dll", SetLastError=true)] static extern bool HidD_GetInputReport(SafeFileHandle h, byte[] buf, int len);
   [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevs(ref Guid g, IntPtr e, IntPtr w, int flags);
   [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr dev, ref Guid g, int i, ref IfData d);
   [DllImport("setupapi.dll", CharSet=CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref IfData d, IntPtr detail, int size, out int need, IntPtr info);
@@ -71,6 +74,9 @@ static class Dongle {
   public static volatile string Last = "nenhum ainda";
   static volatile bool reading;
   static int lines;
+  static readonly Dictionary<string,string> lastSeen = new Dictionary<string,string>();
+  static int featSize = 13, inSize = 13;
+  static DateTime nextPoll = DateTime.MinValue;
 
   static List<string> Paths() {
     var list = new List<string>();
@@ -107,7 +113,30 @@ static class Dongle {
     var paths = Paths();
     if (paths.Count == 0) return "Dongle: não encontrado";
     if (!reading) foreach (string p in paths) if (Listen(p)) break;
+    if (paths.Count > 0 && DateTime.Now >= nextPoll) { nextPoll = DateTime.Now.AddSeconds(2); Poll(paths[0]); }
     return "Dongle: conectado ao PC\nCanal de dados: " + (reading ? "escutando (" + lines + " pacotes)" : "não abriu") + "\nÚltimo pacote: " + Last;
+  }
+
+  // Pede o "feature report" e o "input report" atuais do dongle (consulta padrão
+  // do HID, não é um comando pra ele fazer nada). Só grava no log quando o valor
+  // muda, pra facilitar comparar antes/depois de mexer no fone.
+  static void Poll(string path) {
+    var h = CreateFile(path, unchecked((uint)0xC0000000), 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h.IsInvalid) return;
+    try {
+      for (int id = 0; id <= 7; id++) {
+        var bf = new byte[Math.Max(featSize, 2)]; bf[0] = (byte)id;
+        if (HidD_GetFeature(h, bf, bf.Length)) Note("feature[" + id + "]", BitConverter.ToString(bf));
+        var bi = new byte[Math.Max(inSize, 2)]; bi[0] = (byte)id;
+        if (HidD_GetInputReport(h, bi, bi.Length)) Note("input[" + id + "]", BitConverter.ToString(bi));
+      }
+    } finally { h.Close(); }
+  }
+  static void Note(string key, string hex) {
+    string prev;
+    if (lastSeen.TryGetValue(key, out prev) && prev == hex) return;
+    lastSeen[key] = hex;
+    Log(key + ": " + hex);
   }
 
   static bool Listen(string path) {
@@ -116,7 +145,10 @@ static class Dongle {
     IntPtr data; int size = 0;
     if (HidD_GetPreparsedData(h, out data)) {
       IntPtr caps = Marshal.AllocHGlobal(64);
-      if (HidP_GetCaps(data, caps) == 0x00110000 && (ushort)Marshal.ReadInt16(caps, 2) == 0xF100) size = (ushort)Marshal.ReadInt16(caps, 4);
+      if (HidP_GetCaps(data, caps) == 0x00110000 && (ushort)Marshal.ReadInt16(caps, 2) == 0xF100) {
+        size = (ushort)Marshal.ReadInt16(caps, 4);
+        inSize = size; int fs2 = (ushort)Marshal.ReadInt16(caps, 8); if (fs2 > 0) featSize = fs2;
+      }
       Marshal.FreeHGlobal(caps); HidD_FreePreparsedData(data);
     }
     if (size == 0) { h.Close(); return false; }
@@ -473,7 +505,7 @@ class Tray : Form {
     Theme.Label(diag, "Diagnóstico do dongle (sinal/bateria ainda não decifrados)", 18, 14, 11, Theme.Text, FontStyle.Bold);
     diagLast = Theme.Label(diag, "Último pacote: --", 18, 44, 9, Theme.Dim, FontStyle.Regular);
     diagLast.MaximumSize = new Size(610, 0);
-    Theme.Label(diag, "Pra ajudar a decifrar: mude as condições (perto/longe, ligado/desligado,\nbateria cheia/baixa) e me mande o log de cada teste.", 18, 64, 8.5f, Theme.Dim, FontStyle.Regular);
+    Theme.Label(diag, "O log também guarda as respostas de \"feature[id]\"/\"input[id]\" (consulta\npadrão do HID). Mude as condições do fone e me mande o log de cada teste.", 18, 64, 8.5f, Theme.Dim, FontStyle.Regular);
     Theme.Button(diag, "Abrir pasta do log", 18, 98, 160, 30, delegate { Try(delegate { Process.Start("explorer.exe", Config.DataDir); }); });
   }
 
