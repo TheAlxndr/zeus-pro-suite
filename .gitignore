@@ -1,0 +1,5 @@
+*.exe
+!installer/payload/ZeusPro.exe
+*.obj
+*.pdb
+/build/

@@ -1,0 +1,17 @@
+ZEUS PRO - controle por atalhos (não oficial)
+
+1. Abra o Zeus Pro pelo menu Iniciar ou pelo atalho na área de trabalho.
+2. O ícone fica perto do relógio. Botão direito mostra as funções.
+3. Se o Windows avisar "O Windows protegeu o computador": Mais informações >
+   Executar assim mesmo. (O programa não tem assinatura digital.)
+
+EQUALIZADOR: precisa do Equalizer APO instalado, com o seu fone marcado no
+configurador dele. Este instalador já cuida disso.
+
+ATALHOS: veja docs/USO.md no repositório do projeto, ou edite zeus.ini.
+
+Feito por Claude e SlimShady-Fan.
+
+Ícone do dragão: "Dragon head" por Lorc (lorcblog.blogspot.com), do banco
+game-icons.net, licença CC BY 3.0 (recolorido para o tema do programa).
+Fonte do título: Cinzel Decorative (SIL Open Font License).
