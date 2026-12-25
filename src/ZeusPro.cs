@@ -94,16 +94,20 @@ static class Dongle {
     return list;
   }
 
+  public static string LogFile { get { return Path.Combine(Config.DataDir, "dongle.log"); } }
+  public static int PacketCount { get { return lines; } }
+
   public static void Log(string msg) {
-    if (lines++ > 2000) return;
-    try { File.AppendAllText(Path.Combine(Config.Dir, "dongle.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + "\r\n"); } catch (IOException) {}
+    lines++;
+    if (lines > 20000) return; // evita um log gigante numa sessão longa
+    try { File.AppendAllText(LogFile, DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + "\r\n"); } catch (Exception) {}
   }
 
   public static string Check() {
     var paths = Paths();
     if (paths.Count == 0) return "Dongle: não encontrado";
     if (!reading) foreach (string p in paths) if (Listen(p)) break;
-    return "Dongle: conectado ao PC\nSinal com o fone: ainda não identificado\nCanal de dados: " + (reading ? "escutando" : "não abriu") + "\nÚltimo pacote: " + Last;
+    return "Dongle: conectado ao PC\nCanal de dados: " + (reading ? "escutando (" + lines + " pacotes)" : "não abriu") + "\nÚltimo pacote: " + Last;
   }
 
   static bool Listen(string path) {
@@ -140,6 +144,15 @@ static class Dongle {
 static class Config {
   public static Dictionary<string,string> V = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
   public static string Dir { get { return AppDomain.CurrentDomain.BaseDirectory; } }
+  // Pasta do programa instalado (ex.: Program Files) geralmente não é gravável sem
+  // ser administrador. Log e estado do app ficam aqui, na pasta do usuário.
+  public static string DataDir {
+    get {
+      string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZeusPro");
+      try { Directory.CreateDirectory(d); } catch (Exception) {}
+      return d;
+    }
+  }
   public static void Load() {
     string f = Path.Combine(Dir, "zeus.ini");
     if (!File.Exists(f)) return;
@@ -269,7 +282,7 @@ static class Eq {
   public static int[] Gain = new int[10];
   public static bool On = true, Bass, Bright, Voice;
   public static string Profile = "plano";
-  static string StateFile { get { return Path.Combine(Config.Dir, "eq-atual.ini"); } }
+  static string StateFile { get { return Path.Combine(Config.DataDir, "eq-atual.ini"); } }
   static string Text(int[] g) { var s = new string[g.Length]; for (int i = 0; i < g.Length; i++) s[i] = g[i].ToString(); return string.Join(",", s); }
   public static bool Parse(string t, int[] g) {
     var p = t.Split(new char[] { ',' }); if (p.Length != 10) return false;
@@ -382,16 +395,16 @@ class Tray : Form {
   NotifyIcon icon = new NotifyIcon();
   bool quitting;
   Panel[] pages = new Panel[5]; Button[] nav = new Button[5];
-  Label status, dongle, volText, micText, preview;
+  Label status, dongle, volText, micText, preview, diagLast;
   Slider vol, mic; Button mute, micMute, eqOn, bass, bright, voice, autostart;
   Slider[] bands = new Slider[10]; Label[] bandText = new Label[10];
   Dictionary<string,Button> modes = new Dictionary<string,Button>();
   List<string> failed = new List<string>();
 
   public Tray() {
-    Text = "Zeus Pro"; ClientSize = new Size(900, 560); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
+    Text = "Zeus Pro"; ClientSize = new Size(900, 620); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
     StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Back; ForeColor = Theme.Text; AutoScaleMode = AutoScaleMode.None;
-    var side = new Panel { Location = new Point(0, 0), Size = new Size(210, 560), BackColor = Theme.Side }; Controls.Add(side);
+    var side = new Panel { Location = new Point(0, 0), Size = new Size(210, 620), BackColor = Theme.Side }; Controls.Add(side);
     side.Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(210, 4), BackColor = Theme.Red });
     if (Res.Title != null) {
       var titlePic = new PictureBox { Location = new Point(14, 14), Size = new Size(182, 42), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Image = Res.Title };
@@ -409,12 +422,12 @@ class Tray : Form {
     for (int i = 0; i < 5; i++) {
       int n = i;
       nav[i] = Theme.Button(side, names[i], 14, 206 + i * 46, 182, 38, delegate { Page(n); });
-      pages[i] = new Panel { Location = new Point(230, 16), Size = new Size(650, 490), BackColor = Theme.Back }; Controls.Add(pages[i]);
+      pages[i] = new Panel { Location = new Point(230, 16), Size = new Size(650, 550), BackColor = Theme.Back }; Controls.Add(pages[i]);
       Theme.Label(pages[i], names[i], 0, 0, 16, Theme.Text, FontStyle.Bold);
     }
-    Theme.Label(side, "Feito por", 18, 456, 8.5f, Theme.Dim, FontStyle.Regular);
-    Theme.Label(side, "Claude e SlimShady-Fan", 18, 474, 10, Theme.Red, FontStyle.Bold);
-    Theme.Label(side, "Programa não oficial", 18, 498, 8, Theme.Dim, FontStyle.Regular);
+    Theme.Label(side, "Feito por", 18, 516, 8.5f, Theme.Dim, FontStyle.Regular);
+    Theme.Label(side, "Claude e SlimShady-Fan", 18, 534, 10, Theme.Red, FontStyle.Bold);
+    Theme.Label(side, "Programa não oficial", 18, 558, 8, Theme.Dim, FontStyle.Regular);
     status = Theme.Label(this, "", 230, 526, 9.5f, Theme.Dim, FontStyle.Regular);
     General(pages[0]); Equalizer(pages[1]); Modes(pages[2]); Test(pages[3]); Keys_(pages[4]);
     Page(0);
@@ -450,13 +463,18 @@ class Tray : Form {
     mic = new Slider { Location = new Point(14, 46), Size = new Size(620, 24) }; m.Controls.Add(mic);
     mic.Changed += delegate { micText.Text = mic.Value.ToString(); Try(delegate { Audio.SetVolume(Audio.Mic, mic.Value / 100f); }); };
     micMute = Theme.Button(m, "Silenciar microfone", 18, 78, 160, 30, delegate { Say(Actions.Run("mic")); Sync(); });
-    var o = Card(p, 0, 308, 650, 140);
+    var o = Card(p, 0, 308, 650, 100);
     Theme.Label(o, "Ajustes", 18, 14, 11, Theme.Text, FontStyle.Bold);
     Theme.Button(o, "Usar o fone como padrão", 18, 46, 200, 34, delegate { Say(Actions.Run("padrao")); });
     Theme.Button(o, "Som do Windows", 230, 46, 160, 34, delegate { Try(delegate { Process.Start("mmsys.cpl"); }); });
     autostart = Theme.Button(o, "Iniciar com o Windows", 402, 46, 200, 34, ToggleStart);
     Theme.Mark(autostart, StartsWithWindows());
-    Theme.Label(o, "Bateria e sinal do fone não podem ser lidos pelo dongle.", 18, 100, 9, Theme.Dim, FontStyle.Regular);
+    var diag = Card(p, 0, 416, 650, 134);
+    Theme.Label(diag, "Diagnóstico do dongle (sinal/bateria ainda não decifrados)", 18, 14, 11, Theme.Text, FontStyle.Bold);
+    diagLast = Theme.Label(diag, "Último pacote: --", 18, 44, 9, Theme.Dim, FontStyle.Regular);
+    diagLast.MaximumSize = new Size(610, 0);
+    Theme.Label(diag, "Pra ajudar a decifrar: mude as condições (perto/longe, ligado/desligado,\nbateria cheia/baixa) e me mande o log de cada teste.", 18, 64, 8.5f, Theme.Dim, FontStyle.Regular);
+    Theme.Button(diag, "Abrir pasta do log", 18, 98, 160, 30, delegate { Try(delegate { Process.Start("explorer.exe", Config.DataDir); }); });
   }
 
   void Equalizer(Panel p) {
@@ -545,6 +563,7 @@ class Tray : Form {
     try {
       string s = Dongle.Check().Split(new char[] { '\n' })[0];
       dongle.Text = s; dongle.ForeColor = s.Contains("conectado") ? Color.LimeGreen : Theme.Dim;
+      if (diagLast != null) diagLast.Text = "Último pacote (" + Dongle.PacketCount + "): " + Dongle.Last;
     } catch (Exception) { dongle.Text = "Dongle: erro na leitura"; }
     try { SyncAudio(Audio.Out, vol, volText, mute, "som"); SyncAudio(Audio.Mic, mic, micText, micMute, "microfone"); }
     catch (Exception) { volText.Text = micText.Text = "--"; }
